@@ -1,79 +1,79 @@
-// SPDX-License-Identifier: MIT
-
 module rvx_vga (
 
-    input  wire        clock,      // 100 MHz
-    input  wire        reset,
+    input  wire clock,   // 100 MHz
+    input  wire reset,
 
-    output wire        vga_hsync,
-    output wire        vga_vsync,
-    output wire [3:0]  vga_r,
-    output wire [3:0]  vga_g,
-    output wire [3:0]  vga_b
+    output reg  vga_hsync,
+    output reg  vga_vsync,
+    output wire [3:0] vga_r,
+    output wire [3:0] vga_g,
+    output wire [3:0] vga_b,
+    output wire [9:0] pixel_x,
+output wire [9:0] pixel_y,
+input  wire [11:0] pixel_in
+
 );
 
-    // ============================================
-    // Pixel Clock Divider (100MHz -> 25MHz)
-    // ============================================
+// 100 MHz -> 25 MHz
+reg [1:0] clk_div = 0;
+always @(posedge clock)
+    clk_div <= clk_div + 1;
 
-    reg [1:0] clk_div;
-    always @(posedge clock)
-        clk_div <= clk_div + 1;
+wire pixel_clk = clk_div[1];
 
-    wire pixel_tick = (clk_div == 2'b00);
+// 640x480 timing
+localparam H_VISIBLE = 640;
+localparam H_FRONT   = 16;
+localparam H_SYNC    = 96;
+localparam H_BACK    = 48;
+localparam H_TOTAL   = 800;
 
-    // ============================================
-    // Horizontal + Vertical Counters
-    // ============================================
+localparam V_VISIBLE = 480;
+localparam V_FRONT   = 10;
+localparam V_SYNC    = 2;
+localparam V_BACK    = 33;
+localparam V_TOTAL   = 525;
 
-    reg [9:0] h_count = 0;
-    reg [9:0] v_count = 0;
+reg [9:0] h_count = 0;
+reg [9:0] v_count = 0;
 
-    always @(posedge clock) begin
-        if (reset) begin
+always @(posedge pixel_clk) begin
+    if (reset) begin
+        h_count <= 0;
+        v_count <= 0;
+    end else begin
+        if (h_count == H_TOTAL - 1) begin
             h_count <= 0;
-            v_count <= 0;
-        end
-        else if (pixel_tick) begin
-            if (h_count == 799) begin
-                h_count <= 0;
-                if (v_count == 524)
-                    v_count <= 0;
-                else
-                    v_count <= v_count + 1;
-            end
-            else begin
-                h_count <= h_count + 1;
-            end
-        end
+            if (v_count == V_TOTAL - 1)
+                v_count <= 0;
+            else
+                v_count <= v_count + 1;
+        end else
+            h_count <= h_count + 1;
     end
+end
 
-    // ============================================
-    // Sync Signals (Active Low)
-    // ============================================
+// Sync signals (active LOW)
+always @(posedge pixel_clk) begin
+    vga_hsync <= ~(
+        h_count >= H_VISIBLE + H_FRONT &&
+        h_count <  H_VISIBLE + H_FRONT + H_SYNC
+    );
 
-    assign vga_hsync = ~((h_count >= 656) && (h_count < 752));
-    assign vga_vsync = ~((v_count >= 490) && (v_count < 492));
+    vga_vsync <= ~(
+        v_count >= V_VISIBLE + V_FRONT &&
+        v_count <  V_VISIBLE + V_FRONT + V_SYNC
+    );
+end
 
-    // ============================================
-    // Visible Area
-    // ============================================
+wire active_video =
+    (h_count < H_VISIBLE) &&
+    (v_count < V_VISIBLE);
 
-    wire visible_area;
-    assign visible_area = (h_count < 640) && (v_count < 480);
+// 3 vertical color bars
+assign vga_r = active_video ? pixel_in[11:8] : 4'b0;
+assign vga_g = active_video ? pixel_in[7:4]  : 4'b0;
+assign vga_b = active_video ? pixel_in[3:0]  : 4'b0;
 
-    // ============================================
-    // Test Pattern: Color Bars
-    // ============================================
-
-    wire [3:0] red, green, blue;
-
-    assign red   = (visible_area && h_count < 213) ? 4'hF : 4'h0;
-    assign green = (visible_area && h_count >= 213 && h_count < 426) ? 4'hF : 4'h0;
-    assign blue  = (visible_area && h_count >= 426) ? 4'hF : 4'h0;
-
-    assign vga_r = red;
-    assign vga_g = green;
-    assign vga_b = blue;
 
 endmodule
